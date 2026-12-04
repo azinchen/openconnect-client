@@ -77,7 +77,7 @@ RUN echo "**** install security fix packages ****" && \
         ppc64le)    s6_arch="powerpc64le" ;; \
         riscv64)    s6_arch="riscv64" ;; \
         s390x)      s6_arch="s390x" ;; \
-        *)          s6_arch="x86_64" ;; \
+        *)          echo "Unsupported platform: ${TARGETARCH}${TARGETVARIANT}" >&2; exit 1 ;; \
     esac && \
     echo "Package ${PACKAGE} version ${PACKAGEVERSION}" && \
     s6_url_base="https://github.com/${PACKAGE}/releases/download/v${PACKAGEVERSION}" && \
@@ -111,6 +111,17 @@ COPY --from=openconnect-build /pkg/   /rootfs/
 # 4) Final runtime (minimal layers)
 ############################
 FROM alpine:${ALPINE_VERSION}
+
+# BEGIN base-fixes
+# Security fixes for packages that come with the base image, which stay at the
+# base image's versions until Alpine publishes a new one. The Alpine bump job
+# in maintenance-updates.yml deletes this whole block, markers included: a new
+# base image already contains the fixes. Keep the markers as they are.
+RUN apk --no-cache --no-progress add \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
+    ssl_client=1.37.0-r32
+# END base-fixes
 
 ARG IMAGE_VERSION=N/A \
     BUILD_DATE=N/A \
