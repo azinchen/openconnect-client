@@ -1,4 +1,4 @@
-ARG ALPINE_VERSION=3.24.4
+ARG ALPINE_VERSION=3.25.0
 ARG OPENCONNECT_VERSION=9.21
 
 ############################
@@ -20,8 +20,8 @@ RUN set -eux && \
         libxml2-dev=2.13.9-r5 \
         lz4-dev=1.10.0-r1 \
         zlib-dev=1.4-r0 \
-        linux-headers=7.0.0-r1 \
-        pkgconf=2.5.1-r0 \
+        linux-headers=7.2.1-r0 \
+        pkgconf=3.0.11-r0 \
         curl=8.23.0-r0 \
         && \
     curl -fsSL "https://www.infradead.org/openconnect/download/openconnect-${OPENCONNECT_VERSION}.tar.gz" -o /tmp/openconnect.tar.gz && \
@@ -112,17 +112,6 @@ COPY --from=openconnect-build /pkg/   /rootfs/
 ############################
 FROM alpine:${ALPINE_VERSION}
 
-# BEGIN base-fixes
-# Security fixes for packages that come with the base image, which stay at the
-# base image's versions until Alpine publishes a new one. The Alpine bump job
-# in maintenance-updates.yml deletes this whole block, markers included: a new
-# base image already contains the fixes. Keep the markers as they are.
-RUN apk --no-cache --no-progress add \
-    busybox=1.37.0-r32 \
-    busybox-binsh=1.37.0-r32 \
-    ssl_client=1.37.0-r32
-# END base-fixes
-
 ARG IMAGE_VERSION=N/A \
     BUILD_DATE=N/A \
     OPENCONNECT_VERSION
@@ -145,10 +134,10 @@ RUN apk --no-cache --no-progress add \
     libxml2=2.13.9-r5 \
     lz4-libs=1.10.0-r1 \
     zlib=1.4-r0 \
-    iproute2-minimal=7.0.0-r0 \
-    nftables=1.1.6-r1 \
+    iproute2-minimal=7.3.0-r0 \
+    nftables=1.1.7-r1 \
     curl=8.23.0-r0 \
-    bind-tools=9.20.30-r0 \
+    bind-tools=9.20.30-r1 \
     openssl=3.5.10-r0 \
     ca-certificates=20261020-r0 \
     tzdata=2026f-r0
