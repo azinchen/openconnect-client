@@ -21,7 +21,8 @@ if [ "$network_diagnostic_enabled" = "true" ]; then
     log "[$SCRIPT_NAME] Ruleset dump (NETWORK_DIAGNOSTIC_ENABLED):"
     nft list table inet vpn
     if [ -n "$ttl_set" ]; then
-        nft list table inet vpn_ttl
+        # Absent when the host kernel refused the rewrite (logged by firewall install)
+        nft list table inet vpn_ttl 2>/dev/null || log "[$SCRIPT_NAME] inet vpn_ttl: not installed"
     fi
 fi
 

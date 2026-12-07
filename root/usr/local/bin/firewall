@@ -169,34 +169,49 @@ EOF
     # out of a client trace. Like the MSS clamp it lives outside inet vpn: it
     # only rewrites a header field and cannot accept traffic the kill switch
     # drops. A packet looping THROUGH this node would never expire; the
-    # fail-closed forward policy rules that out. Unlike the MSS clamp a load
-    # failure is fatal - an exposed topology is worse than a stopped
-    # container. tun0 is matched by name, so the rule survives reconnects.
+    # fail-closed forward policy rules that out. Like the MSS clamp a load
+    # failure is not fatal: a rule the host kernel refuses cannot be fixed
+    # from inside the container and the kill switch does not depend on it,
+    # so the rewrite is skipped with a warning (the IPv4 TTL alone is kept
+    # when only the IPv6 hop-limit rule is refused). An invalid value is
+    # still fatal. tun0 is matched by name, so the rule survives reconnects.
     nft delete table inet vpn_ttl 2>/dev/null || true
     if [ -n "$ttl_set" ]; then
-        ttl_rules="oifname \"$tun_if\" ip ttl set $ttl_set"
-        ttl_desc="TTL"
+        ttl_rule4="oifname \"$tun_if\" ip ttl set $ttl_set"
+        ttl_rule6=""
         if [ "$ipv6_mode" != "off" ]; then
-            ttl_rules="$ttl_rules
+            ttl_rule6="
         oifname \"$tun_if\" ip6 hoplimit set $ttl_set"
-            ttl_desc="TTL/hop-limit"
         fi
-        if ! nft -f - <<EOF
-table inet vpn_ttl {
-    chain postrouting {
-        type filter hook postrouting priority mangle; policy accept;
-        $ttl_rules
-    }
-}
-EOF
-        then
-            log_error "[$SCRIPT_NAME] TTL_SET rules failed to load; refusing to start with the topology exposed"
-            return 1
+        if load_ttl_table "$ttl_rule4$ttl_rule6"; then
+            if [ -n "$ttl_rule6" ]; then
+                log "[$SCRIPT_NAME] Setting TTL/hop-limit to $ttl_set on traffic leaving via $tun_if"
+            else
+                log "[$SCRIPT_NAME] Setting TTL to $ttl_set on traffic leaving via $tun_if"
+            fi
+        elif [ -n "$ttl_rule6" ] && load_ttl_table "$ttl_rule4"; then
+            log_error "[$SCRIPT_NAME] Warning: TTL_SET=$ttl_set: the host kernel refused the IPv6 hop-limit rule - setting the IPv4 TTL only, on traffic leaving via $tun_if"
+        else
+            nft delete table inet vpn_ttl 2>/dev/null || true
+            log_error "[$SCRIPT_NAME] Warning: TTL_SET=$ttl_set is not available: the host kernel refused the TTL rule - continuing without it"
         fi
-        log "[$SCRIPT_NAME] Setting $ttl_desc to $ttl_set on traffic leaving via $tun_if"
     fi
 
     log "[$SCRIPT_NAME] Kill switch installed (table inet vpn, policy drop for IPv4 and IPv6)"
+}
+
+# Load the TTL rewrite table with the given rules (TTL_SET); fails when the
+# kernel refuses them
+load_ttl_table() {
+    nft delete table inet vpn_ttl 2>/dev/null || true
+    nft -f - 2>/dev/null <<EOF
+table inet vpn_ttl {
+    chain postrouting {
+        type filter hook postrouting priority mangle; policy accept;
+        $1
+    }
+}
+EOF
 }
 
 # Allow DNS to the resolvers currently listed in /etc/resolv.conf so the
