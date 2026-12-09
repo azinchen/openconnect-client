@@ -14,6 +14,10 @@
 #                                                lists are space-separated
 #                                                ip@port tokens
 #   firewall post-connect                     close the bootstrap DNS hole
+#   firewall dns-lookup open|close            DNS to any resolver while the
+#                                                server name is looked up, where
+#                                                Docker's own resolver forwards
+#                                                to resolvers it does not name
 
 set -eu
 
@@ -98,6 +102,10 @@ table inet vpn {
         oifname "$wan_if" ip  daddr @bootstrap_dns4 tcp dport 53 accept
         oifname "$wan_if" ip6 daddr @bootstrap_dns6 udp dport 53 accept
         oifname "$wan_if" ip6 daddr @bootstrap_dns6 tcp dport 53 accept
+        jump dns_lookup
+    }
+
+    chain dns_lookup {
     }
 
     chain input {
@@ -269,8 +277,34 @@ EOF
     log "[$SCRIPT_NAME] Bootstrap DNS hole closed; DNS restricted to the tunnel"
 }
 
+# Docker's own resolver (127.0.0.11) forwards to its upstream resolvers from
+# inside this namespace. Docker 25 and later names them in resolv.conf (see
+# cmd_bootstrap_dns); older Docker does not, so the questions it forwards
+# cannot be allowed by address. There the image opens port 53 to any address,
+# but only for the moment it looks the server's name up itself.
+upstream_unknown() {
+    grep -q '^nameserver[[:space:]]*127\.0\.0\.11[[:space:]]*$' /etc/resolv.conf 2>/dev/null &&
+        ! grep -q '^# ExtServers:' /etc/resolv.conf 2>/dev/null
+}
+
+cmd_dns_lookup() {
+    case "$1" in
+        open)
+            upstream_unknown || return 0
+            nft -f - <<EOF
+flush chain inet vpn dns_lookup
+add rule inet vpn dns_lookup oifname "$wan_if" meta l4proto { tcp, udp } th dport 53 accept
+EOF
+            ;;
+        close)
+            nft flush chain inet vpn dns_lookup
+            ;;
+    esac
+}
+
 case "${1:-}" in
     install)        cmd_install ;;
+    dns-lookup)     cmd_dns_lookup "${2:-}" ;;
     bootstrap-dns)  cmd_bootstrap_dns ;;
     set-endpoints)  shift; cmd_set_endpoints "${1:-}" "${2:-}" ;;
     post-connect)   cmd_post_connect ;;

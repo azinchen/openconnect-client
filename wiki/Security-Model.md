@@ -66,7 +66,7 @@ Before the first connect, the server hostname must be resolvable, so the resolve
 2. **closed** on connect (sets flushed — DNS then flows through the tunnel),
 3. **reopened** only after a disconnect restores the original `resolv.conf`, so a reconnect can resolve again.
 
-At no point are arbitrary port-53 destinations allowed — only the specific resolver addresses.
+Arbitrary port-53 destinations are not allowed — only the specific resolver addresses — with one exception. Docker before version 25 does not say which upstream resolvers its built-in resolver forwards to, so on a user-defined network of such a host the addresses cannot be known. There, port 53 to any address on `eth0` is opened only while the container itself looks the server name up (about a second per connection attempt) and closed again before openconnect starts.
 
 ## DNS re-resolution and endpoint pinning
 
