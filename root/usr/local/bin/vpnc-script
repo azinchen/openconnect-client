@@ -162,7 +162,13 @@ case "${reason:-}" in
         /usr/local/bin/firewall post-connect
 
         printf 'ip4=%s\nip6=%s\n' "${INTERNAL_IP4_ADDRESS:-}" "$tun_ip6" > "$connect_state_file"
-        echo 0 > "$failure_count_file"
+        # A session that svc-openconnect is about to drop because the server
+        # gave no IPv6 (IPV6_MODE=require) is a failed attempt, not a success:
+        # the failure count stays, so the delay grows and the next URL gets
+        # its turn
+        if [ "$ipv6_mode" != "require" ] || [ -n "$tun_ip6" ]; then
+            echo 0 > "$failure_count_file"
+        fi
         log "[vpnc] $reason dev=$TUNDEV mtu=$link_mtu ip4=${INTERNAL_IP4_ADDRESS:-none} ip6=${tun_ip6:-none} routes=$routes dns=${dns_servers:-unchanged}"
         ;;
 
