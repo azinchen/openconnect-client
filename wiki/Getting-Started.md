@@ -4,10 +4,10 @@
 
 | Requirement | Why |
 |---|---|
-| `--cap-add=NET_ADMIN` | configure the tun interface, routes and nftables |
+| `--cap-add=NET_ADMIN` | configure the tun interface, routes and the firewall |
 | `--device /dev/net/tun` | create the tunnel device |
 | `--sysctl net.ipv6.conf.all.disable_ipv6=0` | IPv6 support (optional; the image degrades to IPv4 without it) |
-| a modern host kernel with nftables support | the kill switch is nftables-based |
+| a host kernel with nftables, or with iptables on older kernels | the kill switch is built with nftables; where the kernel has none the image uses iptables-legacy by itself ([Security Model](Security-Model#firewall-backend)) |
 
 [[Gateway Mode]] additionally needs the forwarding sysctls — see that page.
 

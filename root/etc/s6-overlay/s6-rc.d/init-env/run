@@ -97,6 +97,11 @@ if [ "$gateway_dns" = "forward" ]; then
     log "[$SCRIPT_NAME] Gateway-client DNS will be forwarded to ${fwd_v4:-}${fwd_v4:+ }${fwd_v6:-}"
 fi
 
+case "$firewall_backend" in
+    auto|nft|iptables) ;;
+    *) fatal "FIREWALL_BACKEND must be auto, nft or iptables (got '$firewall_backend')" ;;
+esac
+
 case "$reconnect_delay" in
     ''|*[!0-9]*) fatal "RECONNECT_DELAY must be a number of seconds (got '$reconnect_delay')" ;;
 esac

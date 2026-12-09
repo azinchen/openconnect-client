@@ -7,7 +7,8 @@ The image is supervised by **s6-overlay**. Startup is a dependency graph, not a 
 ```
 init-env        (oneshot)  parse/validate env, parse URL list
 init-sysctl     (oneshot)  IPv6 availability, forwarding sysctls      ← after init-env
-init-firewall   (oneshot)  install nft table + sets, gateway rules    ← after init-sysctl
+init-firewall   (oneshot)  choose the firewall backend, install the
+                           kill switch and the gateway rules          ← after init-sysctl
 init-routes     (oneshot)  NETWORK/NETWORK6 return routes             ← after init-firewall
 svc-openconnect (longrun)  resolve → update endpoint sets → connect   ← after init-routes
 ```
