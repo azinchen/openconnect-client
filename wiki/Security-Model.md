@@ -68,7 +68,7 @@ The kill switch is built with nftables. On a host kernel without `nf_tables` (ol
 
 `FIREWALL_BACKEND` chooses: `auto` (default) takes nftables where it works, `nft` and `iptables` force one and stop the container if it is not available.
 
-On the iptables backend the guarantee is the same — policy `DROP` on `INPUT`, `OUTPUT` and `FORWARD` for IPv4 and IPv6, installed before openconnect starts — and the rules live in chains of the image's own (`VPN_OUT`, `VPN_IN`, `VPN_EP` for the endpoint pinholes, `VPN_DNS` for the bootstrap DNS hole, `VPN_FWD`, `VPN_PRE`, `VPN_POST`). A pinhole change replaces its chain in one transaction, like the nft set swap. Rules that are not the image's (Docker keeps those of its embedded DNS in the same namespace) are left alone.
+On the iptables backend the guarantee is the same — policy `DROP` on `INPUT`, `OUTPUT` and `FORWARD` for IPv4 and IPv6, installed before openconnect starts — and the rules live in chains of the image's own (`VPN_OUT`, `VPN_IN`, `VPN_EP` for the endpoint pinholes, `VPN_DNS` for the bootstrap DNS hole, `VPN_LOOKUP` for DNS during the server name lookup on older Docker, `VPN_FWD`, `VPN_PRE`, `VPN_POST`). A pinhole change replaces its chain in one transaction, like the nft set swap. Rules that are not the image's (Docker keeps those of its embedded DNS in the same namespace) are left alone.
 
 What such a kernel may lack, and what the image does then:
 
