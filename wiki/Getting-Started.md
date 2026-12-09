@@ -11,6 +11,10 @@
 
 [[Gateway Mode]] additionally needs the forwarding sysctls — see that page.
 
+### On a NAS (Synology and similar)
+
+A NAS kernel needs a few modules loaded on the host and the tun device: see **[[NAS]]**.
+
 ## Minimal docker run
 
 ```bash

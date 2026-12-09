@@ -78,7 +78,7 @@ What such a kernel may lack, and what the image does then:
 | IPv6 NAT table | With `GATEWAY_NAT6=true` (the default) the IPv6 of gateway clients is not forwarded; with `GATEWAY_DNS` other than `off` their IPv6 DNS cannot be intercepted and is dropped. One warning each; IPv4 is unaffected, and `GATEWAY_NAT6=false` still routes client IPv6 |
 | ip6tables not usable at all | IPv6 is switched off for the whole container, with a warning — it is never left unfiltered. With `IPV6_MODE=require` or `CONNECT_FAMILY=ipv6` the container stops instead |
 
-A container cannot load kernel modules. If the log says `No usable firewall`, load them on the host — see [[Troubleshooting]].
+A container cannot load kernel modules. If the log says `No usable firewall`, load them on the host — see [[NAS]].
 
 ## The bootstrap DNS hole — lifecycle
 

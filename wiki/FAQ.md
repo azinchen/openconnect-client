@@ -44,6 +44,10 @@ It shows environment variables, like for any container — the same exposure a d
 
 The tunnel is running over TCP/TLS; DTLS is the UDP fast path (and it normally *does* establish against ocserv — the image builds openconnect with GnuTLS for exactly that). Persistent failures mean UDP is blocked on the path; set `DTLS=off` if you can't unblock it and the retries bother you. See [[Troubleshooting]].
 
+### Does this work on a Synology / QNAP NAS?
+
+Yes. A kernel without nftables is detected at start and the kill switch is built with iptables-legacy instead; the host needs a few modules loaded once per boot. See [[NAS]] for the modules, a Compose example and what the image adapts.
+
 ### Which architectures are published?
 
 `386, amd64, arm/v6, arm/v7, arm64, riscv64` — see [[Building and CI]] for tags and registries.

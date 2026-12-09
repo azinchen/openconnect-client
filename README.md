@@ -38,6 +38,7 @@ Full documentation lives in the [project wiki][wiki-home].
 - 🩺 **Opt-in health check** — Docker `HEALTHCHECK` probes real egress through the tunnel ([details][wiki-health])
 - 🏠 **LAN access** — `NETWORK` / `NETWORK6` add return routes and firewall holes ([details][wiki-lan])
 - 🪜 **TTL normalization** — `TTL_SET` hides the hops behind the container from traceroutes ([details][wiki-ttl])
+- 🗄️ **NAS Ready** — Runs on Synology, QNAP and other NAS with old vendor kernels ([details][wiki-nas])
 - 🔍 **Network diagnostics** — dump addresses, routes and the nftables ruleset ([details][wiki-diagnostics])
 - 📦 **Small multi-arch Alpine image** — 386, amd64, arm/v6, arm/v7, arm64, riscv64 ([details][wiki-build])
 
@@ -248,7 +249,7 @@ autoheal-style restarter to recycle an unhealthy container.
 ## 📋 Runtime Requirements
 
 - `--cap-add=NET_ADMIN` and `/dev/net/tun`
-- a kernel with nftables (any modern host) or, on older kernels, iptables — the image picks the one that works
+- a kernel with nftables, or with iptables: on a NAS (Synology and similar) the image uses iptables-legacy, after a few modules are loaded on the host ([details][wiki-nas])
 - for gateway mode: the forwarding sysctls shown above
 
 ## 📄 License
@@ -295,3 +296,4 @@ autoheal-style restarter to recycle an unhealthy container.
 [wiki-camouflage]: https://github.com/azinchen/openconnect-client/wiki/Connection-URL#camouflage
 [wiki-health]: https://github.com/azinchen/openconnect-client/wiki/Automatic-Reconnection#health-check
 [wiki-build]: https://github.com/azinchen/openconnect-client/wiki/Building-and-CI
+[wiki-nas]: https://github.com/azinchen/openconnect-client/wiki/NAS
