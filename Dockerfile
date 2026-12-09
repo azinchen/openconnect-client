@@ -129,18 +129,27 @@ LABEL org.opencontainers.image.title="OpenConnect VPN Client Docker container" \
       com.openconnect.url="https://www.infradead.org/openconnect/" \
       com.openconnect.documentation="https://www.infradead.org/openconnect/manual.html"
 
-RUN apk --no-cache --no-progress add \
-    gnutls=3.8.14-r0 \
-    libxml2=2.13.9-r5 \
-    lz4-libs=1.10.0-r1 \
-    zlib=1.4-r0 \
-    iproute2-minimal=7.3.0-r0 \
-    nftables=1.1.7-r1 \
-    curl=8.23.0-r0 \
-    bind-tools=9.20.30-r1 \
-    openssl=3.5.10-r0 \
-    ca-certificates=20261020-r0 \
-    tzdata=2026f-r0
+# Security fixes for packages that come with the base image (busybox, OpenSSL,
+# zlib) go between the first two echo lines, as an `apk add` of their own:
+#     apk --no-cache --no-progress add \
+#         busybox=1.38.0-r10 \
+#         && \
+# They share this step's layer, and the Alpine bump empties that section: a
+# new base image already contains the fixes. Keep the echo lines as they are.
+RUN echo "**** install security fix packages ****" && \
+    echo "**** install mandatory packages ****" && \
+    apk --no-cache --no-progress add \
+        gnutls=3.8.14-r0 \
+        libxml2=2.13.9-r5 \
+        lz4-libs=1.10.0-r1 \
+        zlib=1.4-r0 \
+        iproute2-minimal=7.3.0-r0 \
+        nftables=1.1.7-r1 \
+        curl=8.23.0-r0 \
+        bind-tools=9.20.30-r1 \
+        openssl=3.5.10-r0 \
+        ca-certificates=20261020-r0 \
+        tzdata=2026f-r0
 
 # One COPY to bring everything in
 COPY --from=rootfs /rootfs/ /
