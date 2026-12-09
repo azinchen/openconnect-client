@@ -129,6 +129,10 @@ LABEL org.opencontainers.image.title="OpenConnect VPN Client Docker container" \
       com.openconnect.url="https://www.infradead.org/openconnect/" \
       com.openconnect.documentation="https://www.infradead.org/openconnect/manual.html"
 
+# nftables is the firewall; iptables-legacy is its stand-in on kernels built
+# without nf_tables (NAS units). The iptables package is there for its match
+# and target extensions, which iptables-legacy loads.
+#
 # Security fixes for packages that come with the base image (busybox, OpenSSL,
 # zlib) go between the first two echo lines, as an `apk add` of their own:
 #     apk --no-cache --no-progress add \
@@ -145,6 +149,8 @@ RUN echo "**** install security fix packages ****" && \
         zlib=1.4-r0 \
         iproute2-minimal=7.3.0-r0 \
         nftables=1.1.7-r1 \
+        iptables=1.8.13-r0 \
+        iptables-legacy=1.8.13-r0 \
         curl=8.23.0-r0 \
         bind-tools=9.20.30-r1 \
         openssl=3.5.10-r0 \

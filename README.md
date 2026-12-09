@@ -172,7 +172,8 @@ Grouped by feature; every variable is one line here — the
 
 | Variable | Default | Description |
 |---|---|---|
-| `NETWORK_DIAGNOSTIC_ENABLED` | `false` | Dump addresses, routes and the nftables ruleset after firewall install and connect. |
+| `NETWORK_DIAGNOSTIC_ENABLED` | `false` | Dump addresses, routes and the firewall ruleset after firewall install and connect. |
+| `FIREWALL_BACKEND` | `auto` | `auto` uses nftables where the host kernel has it and iptables-legacy otherwise (older kernels, as on NAS units); `nft` or `iptables` forces one. |
 | `TZ` | UTC | Container time zone (e.g. `Europe/Amsterdam`); affects log timestamps. |
 
 ## 🔐 Authentication and Server Trust
@@ -247,7 +248,7 @@ autoheal-style restarter to recycle an unhealthy container.
 ## 📋 Runtime Requirements
 
 - `--cap-add=NET_ADMIN` and `/dev/net/tun`
-- a kernel with nftables support (any modern host)
+- a kernel with nftables (any modern host) or, on older kernels, iptables — the image picks the one that works
 - for gateway mode: the forwarding sysctls shown above
 
 ## 📄 License

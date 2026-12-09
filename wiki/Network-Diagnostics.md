@@ -49,6 +49,9 @@ ip route get <server-ip>        # must resolve via eth0, NOT dev tun0
 nft list table inet vpn
 nft list set inet vpn endpoint4
 nft list set inet vpn lan4
+# ... on the iptables backend (the log says "Firewall backend: iptables-legacy")
+iptables-legacy-save
+ip6tables-legacy-save
 
 # DNS as the namespace sees it
 cat /etc/resolv.conf

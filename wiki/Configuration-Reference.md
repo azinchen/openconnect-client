@@ -76,7 +76,8 @@ While the tunnel is **down**, the original (Docker-provided) `resolv.conf` is al
 | `RECONNECT_DELAY` | `5` | Base delay in seconds between reconnect attempts; doubles per consecutive failure, capped at 300 s |
 | `HEALTH_CHECK_ENABLED` | `false` | Turn the built-in Docker HEALTHCHECK from a no-op into a real probe |
 | `CHECK_CONNECTION_URL` | `https://www.google.com` | `;`-list of probe URLs, requested through the tunnel (`--interface tun0`) |
-| `NETWORK_DIAGNOSTIC_ENABLED` | `false` | Dump addresses, routes and the full nftables ruleset after connect and firewall install |
+| `NETWORK_DIAGNOSTIC_ENABLED` | `false` | Dump addresses, routes and the full firewall ruleset after connect and firewall install |
+| `FIREWALL_BACKEND` | `auto` | Firewall the kill switch is built with. `auto`: nftables where the host kernel has it, iptables-legacy otherwise. `nft` / `iptables`: use that one, and stop if it does not work. See [Security Model](Security-Model#firewall-backend) |
 | `TZ` | UTC | Container time zone (e.g. `Europe/Amsterdam`) — affects log timestamps |
 
 See [[Automatic Reconnection]] and [[Network Diagnostics]].
