@@ -147,7 +147,7 @@ ipt_filter_text() { # $1 = 4|6
     echo ':INPUT DROP [0:0]'
     echo ':FORWARD DROP [0:0]'
     echo ':OUTPUT DROP [0:0]'
-    for _c in VPN_OUT VPN_IN VPN_EP VPN_DNS; do echo ":$_c - [0:0]"; done
+    for _c in VPN_OUT VPN_IN VPN_EP VPN_DNS VPN_LOOKUP; do echo ":$_c - [0:0]"; done
     echo '-A VPN_OUT -o lo -j ACCEPT'
     echo '-A VPN_OUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT'
     echo "-A VPN_OUT -o $tun_if -j ACCEPT"
@@ -158,6 +158,7 @@ ipt_filter_text() { # $1 = 4|6
     echo '-A VPN_OUT -j VPN_EP'
     for _n in $_lan; do echo "-A VPN_OUT -o $wan_if -d $_n -j ACCEPT"; done
     echo "-A VPN_OUT -o $wan_if -j VPN_DNS"
+    echo "-A VPN_OUT -o $wan_if -j VPN_LOOKUP"
     echo '-A VPN_IN -i lo -j ACCEPT'
     echo '-A VPN_IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT'
     if [ "$1" = 6 ]; then
@@ -529,12 +530,23 @@ cmd_dns_lookup() {
     case "$1" in
         open)
             upstream_unknown || return 0
+            if [ "$(fw_backend)" = "iptables" ]; then
+                for _fam in $(ipt_families); do
+                    printf '%s\n' '-A VPN_LOOKUP -p udp --dport 53 -j ACCEPT' '-A VPN_LOOKUP -p tcp --dport 53 -j ACCEPT' |
+                        ipt_refill "$_fam" VPN_LOOKUP
+                done
+                return 0
+            fi
             nft -f - <<EOF
 flush chain inet vpn dns_lookup
 add rule inet vpn dns_lookup oifname "$wan_if" meta l4proto { tcp, udp } th dport 53 accept
 EOF
             ;;
         close)
+            if [ "$(fw_backend)" = "iptables" ]; then
+                for _fam in $(ipt_families); do : | ipt_refill "$_fam" VPN_LOOKUP; done
+                return 0
+            fi
             nft flush chain inet vpn dns_lookup
             ;;
     esac
