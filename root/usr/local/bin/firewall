@@ -221,6 +221,18 @@ cmd_bootstrap_dns() {
     dns4="$(awk '/^nameserver/ { print $2 }' /etc/resolv.conf 2>/dev/null | grep -v ':' || true)"
     dns6="$(awk '/^nameserver/ { print $2 }' /etc/resolv.conf 2>/dev/null | grep ':' | grep -v '%' || true)"
 
+    # On a user-defined Docker network resolv.conf names only Docker's own
+    # resolver, 127.0.0.11. It forwards every question to the resolvers of
+    # its "# ExtServers: [...]" comment line from INSIDE this namespace -
+    # unless they are the host's own loopback resolvers, written host(...),
+    # which it asks from the host. Those questions leave via eth0 like our
+    # own would, so the same resolvers get the same hole.
+    ext="$(sed -n 's/^# ExtServers: \[\(.*\)\]$/\1/p' /etc/resolv.conf 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9A-Fa-f:.]+$' || true)"
+    if [ -n "$ext" ]; then
+        dns4="$(printf '%s\n%s\n' "$dns4" "$(printf '%s\n' "$ext" | grep -v ':' || true)" | sed '/^$/d' | sort -u)"
+        dns6="$(printf '%s\n%s\n' "$dns6" "$(printf '%s\n' "$ext" | grep ':' || true)" | sed '/^$/d' | sort -u)"
+    fi
+
     dns4_literal="$(printf '%s\n' "$dns4" | nft_set_literal || true)"
     dns6_literal="$(printf '%s\n' "$dns6" | nft_set_literal || true)"
 
