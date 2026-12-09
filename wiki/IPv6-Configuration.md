@@ -29,7 +29,7 @@ The server must assign an IPv6 address. For [ocserv-server](https://github.com/a
 | Value | Behavior |
 |---|---|
 | `auto` (default) | Run IPv4-only. IPv6 egress via eth0 stays **dropped** — no leak, no broken half-configured state |
-| `require` | Treat a v4-only tunnel as a connection failure: kill the session and reconnect (with backoff) until dual-stack. The health check also requires a working IPv6 path |
+| `require` | Treat a v4-only tunnel as a connection failure: kill the session and reconnect until dual-stack — with the growing delay of any failed attempt, and moving on to the next server of a `URL` list after three of them. The health check also requires a working IPv6 path |
 | `off` | Never request IPv6 (`--disable-ipv6`); v6 handling is skipped everywhere, and gateway DNS interception installs no v6 rules |
 
 ## Gateway mode and IPv6
