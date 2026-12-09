@@ -58,6 +58,28 @@ Details that matter:
 - With `TTL_SET`, a third table `inet vpn_ttl` (mangle priority, `policy accept`) rewrites the TTL/hop-limit of packets leaving via tun0. Same property: it only rewrites a header field of traffic the kill switch has already let through — see [Gateway Mode#ttl-normalization](Gateway-Mode#ttl-normalization).
 - The vpnc-script **pins a host route for the VPN server** via the original default gateway (so the tunnel's own routes can't capture the control connection). Routing only — whether a packet may actually leave eth0 is still decided solely by the kill switch's endpoint sets.
 
+## Firewall backend
+
+The kill switch is built with nftables. On a host kernel without `nf_tables` (older kernels, as NAS vendors ship them) the image programs the same rules with **iptables-legacy** instead, and says which one it uses in the log:
+
+```
+[FIREWALL] Firewall backend: iptables-legacy (kernel 4.4.302+ has no nftables)
+```
+
+`FIREWALL_BACKEND` chooses: `auto` (default) takes nftables where it works, `nft` and `iptables` force one and stop the container if it is not available.
+
+On the iptables backend the guarantee is the same — policy `DROP` on `INPUT`, `OUTPUT` and `FORWARD` for IPv4 and IPv6, installed before openconnect starts — and the rules live in chains of the image's own (`VPN_OUT`, `VPN_IN`, `VPN_EP` for the endpoint pinholes, `VPN_DNS` for the bootstrap DNS hole, `VPN_FWD`, `VPN_PRE`, `VPN_POST`). A pinhole change replaces its chain in one transaction, like the nft set swap. Rules that are not the image's (Docker keeps those of its embedded DNS in the same namespace) are left alone.
+
+What such a kernel may lack, and what the image does then:
+
+| Missing in the kernel | Effect |
+|---|---|
+| TTL / hop-limit target | `TTL_SET` is skipped with a warning |
+| IPv6 NAT table | With `GATEWAY_NAT6=true` (the default) the IPv6 of gateway clients is not forwarded; with `GATEWAY_DNS` other than `off` their IPv6 DNS cannot be intercepted and is dropped. One warning each; IPv4 is unaffected, and `GATEWAY_NAT6=false` still routes client IPv6 |
+| ip6tables not usable at all | IPv6 is switched off for the whole container, with a warning — it is never left unfiltered. With `IPV6_MODE=require` or `CONNECT_FAMILY=ipv6` the container stops instead |
+
+A container cannot load kernel modules. If the log says `No usable firewall`, load them on the host — see [[Troubleshooting]].
+
 ## The bootstrap DNS hole — lifecycle
 
 Before the first connect, the server hostname must be resolvable, so the resolvers currently in `/etc/resolv.conf` (Docker's, typically) are allowed on port 53 via the `@bootstrap_dns*` sets. The hole is:

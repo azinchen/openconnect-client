@@ -23,6 +23,12 @@
 #                         and a pinned route so the tunnel can't hijack it.
 #   GATEWAY_DNS=off       no interception.
 #
+# On the iptables-legacy backend (kernels without nf_tables) the same rules
+# go into chains of our own: VPN_FWD and VPN_IN_GW (filter), VPN_POST and
+# VPN_PRE (nat), VPN_MSS_FWD (mangle). Such a kernel may have no IPv6 nat
+# table; IPv6 that would need it is then dropped, never sent out un-NATed
+# or un-intercepted (see ipt_setup).
+#
 # Usage:
 #   gateway setup                  (init-firewall, after firewall install)
 #   gateway dns-update "<v4>" "<v6>"   (vpnc-script on connect/reconnect;
@@ -188,6 +194,18 @@ cmd_setup() {
             ;;
     esac
 
+    if [ "$(fw_backend)" = "iptables" ]; then
+        ipt_setup || return 1
+        if [ "$gateway_dns" = "forward" ]; then
+            ensure_server_route "$server4" 4
+            fw_nat6 && ensure_server_route "$server6" 6
+        fi
+        dns_desc="$gateway_dns"
+        [ "$gateway_dns" = "forward" ] && dns_desc="forward->${server4:-}${server4:+,}${server6:-}"
+        log "[$SCRIPT_NAME] Gateway mode active: clients4=[$(printf '%s ' $clients4 | sed 's/ $//')] clients6=[$(printf '%s ' $clients6 | sed 's/ $//')] nat6=$gateway_nat6 dns=$dns_desc"
+        return 0
+    fi
+
     # MSS clamp covers both families and both directions (single rule, no
     # iif/oif match). Forwarding is only opened eth0->tun0 for the client
     # sets: with the tunnel down there is no tun0, so nothing can leak.
@@ -230,6 +248,132 @@ EOF
     log "[$SCRIPT_NAME] Gateway mode active: clients4=[$(printf '%s ' $clients4 | sed 's/ $//')] clients6=[$(printf '%s ' $clients6 | sed 's/ $//')] nat6=$gateway_nat6 dns=$dns_desc"
 }
 
+# One rule for UDP and one for TCP port 53: $1 = text before "-p", $2 = after
+ipt_dns_pair() {
+    echo "$1 -p udp --dport 53 $2"
+    echo "$1 -p tcp --dport 53 $2"
+}
+
+# "addr:53" for DNAT; IPv6 addresses in brackets
+ipt_dnat_to() { # $1 = 4|6, $2 = address
+    if [ "$1" = 4 ]; then echo "$2:53"; else echo "[$2]:53"; fi
+}
+
+# Gateway rules of the iptables backend. Uses clients4/6 and server4/6 of
+# cmd_setup. Without the IPv6 nat table:
+#   - GATEWAY_NAT6=true: client IPv6 is not forwarded (it could only leave
+#     with its own source address);
+#   - GATEWAY_DNS other than off: client IPv6 DNS cannot be intercepted, so
+#     forwarded IPv6 port 53 is dropped.
+ipt_setup() {
+    printf '%s\n' $clients4 > "${gw_clients_file}4"
+    printf '%s\n' $clients6 > "${gw_clients_file}6"
+
+    for _fam in $(ipt_families); do
+        if [ "$_fam" = 4 ]; then
+            _clients="$clients4"; _server="$server4"; _lan="$(split_list "$network")"; _nat=1; _masq=1
+        else
+            _clients="$clients6"; _server="$server6"; _lan="$(split_list "$network6")"; _nat=0; _masq=0
+            fw_nat6 && _nat=1
+            [ "$gateway_nat6" = "true" ] && _masq=1
+            if [ "$_nat" = 0 ] && [ -n "$_clients" ]; then
+                [ "$_masq" = 1 ] && log_error "[$SCRIPT_NAME] Warning: the host kernel has no IPv6 NAT table: IPv6 of gateway clients cannot be masqueraded and is not forwarded (GATEWAY_NAT6=false routes it without NAT)"
+                [ "$gateway_dns" != "off" ] && log_error "[$SCRIPT_NAME] Warning: the host kernel has no IPv6 NAT table: IPv6 DNS of gateway clients cannot be intercepted (GATEWAY_DNS=$gateway_dns) and is dropped"
+            fi
+        fi
+
+        {
+            echo '*filter'
+            echo ':VPN_FWD - [0:0]'
+            echo ':VPN_IN_GW - [0:0]'
+            if [ "$_nat" = 0 ] && [ "$gateway_dns" != "off" ]; then
+                ipt_dns_pair "-A VPN_FWD -i $wan_if" "-j DROP"
+            fi
+            # Forwarding is only opened eth0->tun0 for the client networks:
+            # with the tunnel down there is no tun0, so nothing can leak.
+            if [ "$_nat" = 1 ] || [ "$_masq" = 0 ]; then
+                for _c in $_clients; do echo "-A VPN_FWD -i $wan_if -o $tun_if -s $_c -j ACCEPT"; done
+            fi
+            echo "-A VPN_FWD -i $tun_if -o $wan_if -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
+            case "$gateway_dns" in
+                local)
+                    for _c in $_clients $_lan; do ipt_dns_pair "-A VPN_IN_GW -i $wan_if -s $_c" "-j ACCEPT"; done
+                    ;;
+                forward)
+                    if [ -n "$_server" ] && [ "$_nat" = 1 ]; then
+                        echo "-A VPN_FWD -i $wan_if -o $wan_if -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
+                        for _c in $_clients; do ipt_dns_pair "-A VPN_FWD -i $wan_if -o $wan_if -s $_c -d $_server" "-j ACCEPT"; done
+                    fi
+                    ;;
+            esac
+            echo 'COMMIT'
+        } | ipt_restore "$_fam" || return 1
+        ipt_jump "$_fam" filter FORWARD VPN_FWD || return 1
+        ipt_jump "$_fam" filter INPUT VPN_IN_GW || return 1
+
+        # MSS clamp of forwarded connections, both directions (the TCPMSS
+        # target also looks at the route back)
+        { echo '*mangle'; echo ':VPN_MSS_FWD - [0:0]'
+          echo '-A VPN_MSS_FWD -p tcp --tcp-flags SYN SYN -j TCPMSS --clamp-mss-to-pmtu'
+          echo 'COMMIT'; } | ipt_restore "$_fam" 2>/dev/null \
+            && ipt_jump "$_fam" mangle FORWARD VPN_MSS_FWD 2>/dev/null \
+            || log_error "[$SCRIPT_NAME] Warning: MSS clamp rule for forwarded IPv$_fam traffic failed to load"
+
+        [ "$_nat" = 1 ] || continue
+
+        {
+            echo '*nat'
+            echo ':VPN_POST - [0:0]'
+            echo ':VPN_PRE - [0:0]'
+            if [ "$_masq" = 1 ]; then
+                for _c in $_clients; do echo "-A VPN_POST -o $tun_if -s $_c -j MASQUERADE"; done
+            fi
+            case "$gateway_dns" in
+                local)
+                    # REDIRECT (dnat-to-local) also captures clients with
+                    # hardcoded public DNS; the co-located resolver answers
+                    for _c in $_clients; do ipt_dns_pair "-A VPN_PRE -i $wan_if -s $_c" "-j REDIRECT"; done
+                    ;;
+                forward)
+                    if [ -n "$_server" ]; then
+                        for _c in $_clients; do
+                            ipt_dns_pair "-A VPN_PRE -i $wan_if -s $_c" "-j DNAT --to-destination $(ipt_dnat_to "$_fam" "$_server")"
+                            echo "-A VPN_POST -o $wan_if -s $_c -d $_server -j MASQUERADE"
+                        done
+                    fi
+                    ;;
+            esac
+            echo 'COMMIT'
+        } | ipt_restore "$_fam" || {
+            log_error "[$SCRIPT_NAME] The IPv$_fam NAT rules failed to load; GATEWAY_MODE needs the nat table of iptables (module iptable_nat) and, for GATEWAY_DNS, the REDIRECT / DNAT targets and the addrtype match"
+            return 1
+        }
+        ipt_jump "$_fam" nat POSTROUTING VPN_POST || return 1
+        ipt_jump "$_fam" nat PREROUTING VPN_PRE || return 1
+    done
+}
+
+# redirect mode on the iptables backend: VPN_PRE is refilled in one
+# transaction per family
+ipt_dns_update() { # $1 = v4 resolver, $2 = v6 resolver
+    for _fam in $(ipt_families); do
+        if [ "$_fam" = 4 ]; then _r="$1"; else _r="$2"; fw_nat6 || continue; fi
+        {
+            echo '*nat'
+            echo ':VPN_PRE - [0:0]'
+            if [ -n "$_r" ]; then
+                # ! --dst-type LOCAL: queries deliberately aimed at an address
+                # inside this netns (a co-located resolver) pass untouched
+                while read -r _c; do
+                    [ -n "$_c" ] || continue
+                    ipt_dns_pair "-A VPN_PRE -i $wan_if -s $_c" "-m addrtype ! --dst-type LOCAL -j DNAT --to-destination $(ipt_dnat_to "$_fam" "$_r")"
+                done < "${gw_clients_file}$_fam"
+            fi
+            echo 'COMMIT'
+        } | ipt_restore "$_fam"
+    done
+}
+
 # Point the redirect-mode DNAT at the current resolvers (first of each
 # family). Called by vpnc-script on every connect/reconnect; flush + refill
 # in one nft transaction = atomic swap, same pattern as the endpoint sets.
@@ -238,6 +382,12 @@ cmd_dns_update() {
 
     r4="${1%% *}"
     r6="${2%% *}"
+
+    if [ "$(fw_backend)" = "iptables" ]; then
+        ipt_dns_update "$r4" "$r6"
+        log "[$SCRIPT_NAME] DNS redirect updated: v4=${r4:-none} v6=${r6:-none}"
+        return 0
+    fi
 
     rules=""
     if [ -n "$r4" ]; then

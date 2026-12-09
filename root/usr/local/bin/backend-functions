@@ -41,6 +41,7 @@ health_check_enabled="$(to_bool "${HEALTH_CHECK_ENABLED:-}")"
 check_connection_url="${CHECK_CONNECTION_URL:-https://www.google.com}"
 openconnect_opts="${OPENCONNECT_OPTS:-}"
 network_diagnostic_enabled="$(to_bool "${NETWORK_DIAGNOSTIC_ENABLED:-}")"
+firewall_backend="${FIREWALL_BACKEND:-auto}"
 
 # Interfaces
 wan_if="eth0"
@@ -54,6 +55,17 @@ failure_count_file="$state_dir/failures"
 connect_state_file="$state_dir/connected"
 resolv_backup_file="$state_dir/resolv.conf.orig"
 has_ipv6_file="$state_dir/has-ipv6"
+
+# Firewall backend, decided once by `firewall install` (FIREWALL_BACKEND):
+#   fw-backend    nft | iptables
+#   fw-ipt6       iptables backend: 1 when ip6tables works (IPv6 is filtered),
+#                 0 when it does not (IPv6 is switched off for the container)
+#   fw-nat6       iptables backend: 1 when the kernel has the IPv6 nat table
+#   gw-clients4/6 gateway client networks, one per line (iptables backend)
+fw_backend_file="$state_dir/fw-backend"
+fw_ipt6_file="$state_dir/fw-ipt6"
+fw_nat6_file="$state_dir/fw-nat6"
+gw_clients_file="$state_dir/gw-clients"
 
 # Consecutive connect failures on one URL before advancing to the next
 # entry of the ordered failover list
@@ -157,6 +169,48 @@ ipv6_available() {
 # server over IPv6 at all)?
 has_global_ipv6() {
     [ -n "$(ip -6 route show default dev "$wan_if" 2>/dev/null)" ]
+}
+
+# ---- Firewall backend helpers ------------------------------------------------
+# nftables is the firewall; iptables-legacy is its stand-in on kernels built
+# without nf_tables (NAS units). The rules are the same on both.
+fw_backend() { cat "$fw_backend_file" 2>/dev/null || echo nft; }
+
+# IPv6 NAT available (always with nft; iptables: the ip6 nat table)
+fw_nat6() { [ "$(fw_backend)" = "nft" ] || [ "$(cat "$fw_nat6_file" 2>/dev/null)" = "1" ]; }
+
+ipt() { # $1 = 4|6, rest = iptables arguments
+    _ipt_f="$1"; shift
+    if [ "$_ipt_f" = 4 ]; then iptables-legacy -w 5 "$@"; else ip6tables-legacy -w 5 "$@"; fi
+}
+
+# Load restore-format text from stdin without touching foreign chains (Docker
+# keeps the rules of its embedded DNS in this namespace's nat table): a
+# ":CHAIN - [0:0]" line creates the chain or empties it, a ":INPUT DROP" line
+# sets a policy, and the whole text is applied in one transaction per table.
+ipt_restore() { # $1 = 4|6
+    if [ "$1" = 4 ]; then iptables-legacy-restore -w 5 --noflush; else ip6tables-legacy-restore -w 5 --noflush; fi
+}
+
+ipt_jump() { # $1 = 4|6, $2 = table, $3 = built-in chain, $4 = our chain (appended once)
+    ipt "$1" -t "$2" -C "$3" -j "$4" 2>/dev/null || ipt "$1" -t "$2" -A "$3" -j "$4"
+}
+
+# Families the iptables backend programs: 6 only where ip6tables works
+# (`firewall install` switches IPv6 off for the container otherwise)
+ipt_families() { if [ "$(cat "$fw_ipt6_file" 2>/dev/null)" = "1" ]; then echo "4 6"; else echo 4; fi; }
+
+# Print the installed ruleset (NETWORK_DIAGNOSTIC_ENABLED)
+fw_dump() {
+    if [ "$(fw_backend)" = "nft" ]; then
+        nft list table inet vpn
+        # Absent when TTL_SET is unset or the host kernel refused the rewrite
+        nft list table inet vpn_ttl 2>/dev/null || true
+        return 0
+    fi
+    for _fd_f in $(ipt_families); do
+        if [ "$_fd_f" = 4 ]; then iptables-legacy-save; else ip6tables-legacy-save; fi
+    done
 }
 
 # Effective password: PASS wins, then PASS_FILE / Docker secret

@@ -11,7 +11,7 @@ set -eu
 
 SCRIPT_NAME="INIT-FIREWALL"
 
-log "[$SCRIPT_NAME] Installing kill-switch firewall (nftables, dual family)"
+log "[$SCRIPT_NAME] Installing kill-switch firewall (IPv4 and IPv6)"
 
 /usr/local/bin/firewall install
 
@@ -19,11 +19,7 @@ log "[$SCRIPT_NAME] Installing kill-switch firewall (nftables, dual family)"
 
 if [ "$network_diagnostic_enabled" = "true" ]; then
     log "[$SCRIPT_NAME] Ruleset dump (NETWORK_DIAGNOSTIC_ENABLED):"
-    nft list table inet vpn
-    if [ -n "$ttl_set" ]; then
-        # Absent when the host kernel refused the rewrite (logged by firewall install)
-        nft list table inet vpn_ttl 2>/dev/null || log "[$SCRIPT_NAME] inet vpn_ttl: not installed"
-    fi
+    fw_dump
 fi
 
 log "[$SCRIPT_NAME] Firewall initialization completed"

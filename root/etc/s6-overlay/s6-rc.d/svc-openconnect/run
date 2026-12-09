@@ -117,7 +117,11 @@ if ! is_ipv4_literal "$host" && ! is_ipv6_literal "$host"; then
 fi
 
 [ "$dtls" = "off" ] && set -- "$@" --no-dtls
-[ "$ipv6_mode" = "off" ] && set -- "$@" --disable-ipv6
+# Also without usable IPv6 in the container (none in the kernel, or switched
+# off because the host has no ip6tables to filter it): ask for no IPv6 address
+if [ "$ipv6_mode" = "off" ] || ! ipv6_available; then
+    set -- "$@" --disable-ipv6
+fi
 
 if [ -n "$ca_file" ]; then
     set -- "$@" --cafile "$ca_file"
@@ -212,7 +216,7 @@ if [ -f "$connect_state_file" ]; then
         ip addr show
         ip route show
         ip -6 route show 2>/dev/null || true
-        nft list table inet vpn
+        fw_dump
         log "[$SCRIPT_NAME] --- end diagnostic ---"
     fi
 elif kill -0 "$oc_pid" 2>/dev/null; then

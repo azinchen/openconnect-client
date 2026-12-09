@@ -6,6 +6,12 @@
 # init-firewall BEFORE openconnect is allowed to start and never removed on
 # disconnect -> fail-closed by construction.
 #
+# On a kernel without nf_tables (NAS units) the same rules are programmed
+# with iptables-legacy: policy DROP on INPUT, OUTPUT and FORWARD for both
+# families, and chains of our own (VPN_*) in place of the table and its sets.
+# FIREWALL_BACKEND=auto|nft|iptables chooses; auto takes nftables where it
+# works.
+#
 # Usage:
 #   firewall install                          install table, chains, sets
 #   firewall bootstrap-dns                    (re)allow DNS to the resolvers
@@ -32,13 +38,212 @@ nft_set_literal() {
     [ -n "$_elems" ] && printf '{ %s }' "$_elems"
 }
 
-cmd_install() {
-    if ! nft list tables >/dev/null 2>&1; then
-        log_error "[$SCRIPT_NAME] nftables is not usable on this host kernel; the kill switch cannot be installed"
-        log_error "[$SCRIPT_NAME] A kernel with nf_tables support (3.13+, any modern distribution) is required"
-        return 1
+nft_works() {
+    nft add table inet vpn_probe 2>/dev/null || return 1
+    nft delete table inet vpn_probe 2>/dev/null
+    return 0
+}
+
+ipt_works() {
+    iptables-legacy -w 5 -t filter -S OUTPUT >/dev/null 2>&1
+}
+
+# Choose the backend (FIREWALL_BACKEND) and record it for every later call.
+# On the iptables backend also find out what the kernel can do for IPv6.
+detect_backend() {
+    ipt_modules="ip_tables, iptable_filter, iptable_mangle, and iptable_nat for GATEWAY_MODE"
+    case "$firewall_backend" in
+        auto)
+            if nft_works; then backend=nft
+            elif ipt_works; then backend=iptables
+            else
+                log_error "[$SCRIPT_NAME] No usable firewall: the host kernel has neither nftables nor iptables; the kill switch cannot be installed"
+                log_error "[$SCRIPT_NAME] On a NAS load the modules on the host first ($ipt_modules)"
+                return 1
+            fi
+            ;;
+        nft)
+            nft_works || { log_error "[$SCRIPT_NAME] FIREWALL_BACKEND=nft, but nftables does not work on this host"; return 1; }
+            backend=nft
+            ;;
+        iptables)
+            ipt_works || { log_error "[$SCRIPT_NAME] FIREWALL_BACKEND=iptables, but iptables-legacy does not work on this host (modules $ipt_modules)"; return 1; }
+            backend=iptables
+            ;;
+        *)
+            log_error "[$SCRIPT_NAME] FIREWALL_BACKEND must be auto, nft or iptables (got '$firewall_backend')"
+            return 1
+            ;;
+    esac
+    echo "$backend" > "$fw_backend_file"
+
+    if [ "$backend" = "nft" ]; then
+        log "[$SCRIPT_NAME] Firewall backend: nftables"
+        return 0
     fi
 
+    if [ "$firewall_backend" = "iptables" ]; then
+        log "[$SCRIPT_NAME] Firewall backend: iptables-legacy (FIREWALL_BACKEND=iptables)"
+    else
+        log "[$SCRIPT_NAME] Firewall backend: iptables-legacy (kernel $(uname -r) has no nftables)"
+    fi
+
+    echo 0 > "$fw_nat6_file"
+    if ip6tables-legacy -w 5 -t filter -S OUTPUT >/dev/null 2>&1; then
+        echo 1 > "$fw_ipt6_file"
+        if ip6tables-legacy -w 5 -t nat -S POSTROUTING >/dev/null 2>&1; then
+            echo 1 > "$fw_nat6_file"
+        fi
+        return 0
+    fi
+    echo 0 > "$fw_ipt6_file"
+    [ -e /proc/net/if_inet6 ] || return 0
+
+    # No ip6tables: nothing could filter IPv6, so it is cut off for the whole
+    # container - by sysctl, or by a rule that prohibits every IPv6 lookup
+    # after the local table. Never left unfiltered.
+    if [ "$ipv6_mode" = "require" ] || [ "$connect_family" = "ipv6" ]; then
+        log_error "[$SCRIPT_NAME] ip6tables does not work on this host (modules ip6_tables, ip6table_filter), so IPv6 cannot be filtered - but IPV6_MODE=require / CONNECT_FAMILY=ipv6 needs IPv6"
+        return 1
+    fi
+    for _f in /proc/sys/net/ipv6/conf/*/disable_ipv6; do { echo 1 > "$_f"; } 2>/dev/null || true; done
+    _v6_on=0
+    for _f in /proc/sys/net/ipv6/conf/*/disable_ipv6; do
+        case "$_f" in */all/*|*/default/*|*/lo/*) continue ;; esac
+        [ "$(cat "$_f" 2>/dev/null)" = "0" ] && _v6_on=1
+    done
+    if [ "$_v6_on" = 1 ]; then
+        ip -6 rule del prohibit priority 1 2>/dev/null || true
+        if ! ip -6 rule add prohibit priority 1 2>/dev/null; then
+            log_error "[$SCRIPT_NAME] ip6tables does not work on this host and IPv6 cannot be switched off for the container; load ip6_tables and ip6table_filter on the host, or start the container without IPv6"
+            return 1
+        fi
+    fi
+    echo 0 > "$has_ipv6_file"
+    log_error "[$SCRIPT_NAME] Warning: ip6tables does not work on this host (modules ip6_tables, ip6table_filter): IPv6 is switched off for the container"
+}
+
+cmd_install() {
+    detect_backend || return 1
+    if [ "$(fw_backend)" = "iptables" ]; then
+        ipt_install
+    else
+        nft_install
+    fi
+}
+
+# ---- iptables-legacy backend -------------------------------------------------
+
+# The kill switch of one family: policies, our chains and their static rules.
+# VPN_EP (endpoint pinholes) and VPN_DNS (bootstrap DNS) are refilled at
+# runtime, each in one transaction - the stand-in for the nft set swaps.
+ipt_filter_text() { # $1 = 4|6
+    if [ "$1" = 4 ]; then _lan="$(split_list "$network")"; else _lan="$(split_list "$network6")"; fi
+    echo '*filter'
+    echo ':INPUT DROP [0:0]'
+    echo ':FORWARD DROP [0:0]'
+    echo ':OUTPUT DROP [0:0]'
+    for _c in VPN_OUT VPN_IN VPN_EP VPN_DNS; do echo ":$_c - [0:0]"; done
+    echo '-A VPN_OUT -o lo -j ACCEPT'
+    echo '-A VPN_OUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT'
+    echo "-A VPN_OUT -o $tun_if -j ACCEPT"
+    if [ "$1" = 6 ]; then
+        # neighbor solicit / advert, router solicit (see the nft ruleset)
+        for _t in 135 136 133; do echo "-A VPN_OUT -p ipv6-icmp --icmpv6-type $_t -j ACCEPT"; done
+    fi
+    echo '-A VPN_OUT -j VPN_EP'
+    for _n in $_lan; do echo "-A VPN_OUT -o $wan_if -d $_n -j ACCEPT"; done
+    echo "-A VPN_OUT -o $wan_if -j VPN_DNS"
+    echo '-A VPN_IN -i lo -j ACCEPT'
+    echo '-A VPN_IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT'
+    if [ "$1" = 6 ]; then
+        for _t in 135 136 134; do echo "-A VPN_IN -p ipv6-icmp --icmpv6-type $_t -j ACCEPT"; done
+    fi
+    for _n in $_lan; do echo "-A VPN_IN -i $wan_if -s $_n -j ACCEPT"; done
+    echo 'COMMIT'
+}
+
+# MSS clamp (see nft_install). The TCPMSS target only ever lowers the option.
+ipt_mss_text() {
+    echo '*mangle'
+    echo ':VPN_MSS_POST - [0:0]'
+    echo ':VPN_MSS_PRE - [0:0]'
+    if [ -n "$tcp_mss" ]; then
+        echo "-A VPN_MSS_POST -o $wan_if -p tcp --tcp-flags SYN SYN -j TCPMSS --set-mss $tcp_mss"
+        echo "-A VPN_MSS_PRE -i $wan_if -p tcp --tcp-flags SYN SYN -j TCPMSS --set-mss $tcp_mss"
+    else
+        echo "-A VPN_MSS_POST -o $wan_if -p tcp --tcp-flags SYN SYN -j TCPMSS --clamp-mss-to-pmtu"
+    fi
+    echo 'COMMIT'
+}
+
+# TTL / hop-limit rewrite of one family (TTL_SET); fails when the kernel has
+# no TTL / HL target
+ipt_ttl_load() { # $1 = 4|6
+    {
+        echo '*mangle'
+        echo ':VPN_TTL - [0:0]'
+        if [ "$1" = 4 ]; then
+            echo "-A VPN_TTL -o $tun_if -j TTL --ttl-set $ttl_set"
+        else
+            echo "-A VPN_TTL -o $tun_if -j HL --hl-set $ttl_set"
+        fi
+        echo 'COMMIT'
+    } | ipt_restore "$1" 2>/dev/null && ipt_jump "$1" mangle POSTROUTING VPN_TTL 2>/dev/null
+}
+
+ipt_install() {
+    # Policies first: from here on everything is dropped until the jumps to
+    # our chains are in place.
+    for _fam in $(ipt_families); do
+        ipt_filter_text "$_fam" | ipt_restore "$_fam" || return 1
+        ipt_jump "$_fam" filter OUTPUT VPN_OUT || return 1
+        ipt_jump "$_fam" filter INPUT VPN_IN || return 1
+    done
+
+    cmd_bootstrap_dns
+
+    _mss_ok=1
+    for _fam in $(ipt_families); do
+        ipt_mss_text | ipt_restore "$_fam" 2>/dev/null \
+            && ipt_jump "$_fam" mangle POSTROUTING VPN_MSS_POST 2>/dev/null \
+            && ipt_jump "$_fam" mangle PREROUTING VPN_MSS_PRE 2>/dev/null \
+            || _mss_ok=0
+    done
+    [ "$_mss_ok" = 1 ] || log_error "[$SCRIPT_NAME] Warning: MSS clamp rules failed to load"
+
+    # TTL_SET (see nft_install): skipped with a warning where the kernel has
+    # no TTL target, as NAS kernels do
+    if [ -n "$ttl_set" ]; then
+        _want6=0
+        if [ "$ipv6_mode" != "off" ] && [ "$(cat "$fw_ipt6_file" 2>/dev/null)" = "1" ]; then _want6=1; fi
+        if ! ipt_ttl_load 4; then
+            log_error "[$SCRIPT_NAME] Warning: TTL_SET=$ttl_set is not available: the host kernel refused the TTL rule - continuing without it"
+        elif [ "$_want6" = 0 ]; then
+            log "[$SCRIPT_NAME] Setting TTL to $ttl_set on traffic leaving via $tun_if"
+        elif ipt_ttl_load 6; then
+            log "[$SCRIPT_NAME] Setting TTL/hop-limit to $ttl_set on traffic leaving via $tun_if"
+        else
+            log_error "[$SCRIPT_NAME] Warning: TTL_SET=$ttl_set: the host kernel refused the IPv6 hop-limit rule - setting the IPv4 TTL only, on traffic leaving via $tun_if"
+        fi
+    fi
+
+    if [ "$(cat "$fw_ipt6_file" 2>/dev/null)" = "1" ]; then
+        log "[$SCRIPT_NAME] Kill switch installed (iptables-legacy, policy drop for IPv4 and IPv6)"
+    else
+        log "[$SCRIPT_NAME] Kill switch installed (iptables-legacy, policy drop for IPv4; IPv6 is switched off)"
+    fi
+}
+
+# Refill one of our filter chains in one transaction: $1 = 4|6, $2 = chain;
+# stdin = its rules
+ipt_refill() {
+    { echo '*filter'; echo ":$2 - [0:0]"; cat; echo 'COMMIT'; } | ipt_restore "$1"
+}
+
+# ---- nftables backend ----------------------------------------------------------
+
+nft_install() {
     # LAN return networks (NETWORK / NETWORK6) as set elements
     lan4_elems="$(split_list "$network")"
     lan6_elems="$(split_list "$network6")"
@@ -221,6 +426,18 @@ cmd_bootstrap_dns() {
     dns4="$(awk '/^nameserver/ { print $2 }' /etc/resolv.conf 2>/dev/null | grep -v ':' || true)"
     dns6="$(awk '/^nameserver/ { print $2 }' /etc/resolv.conf 2>/dev/null | grep ':' | grep -v '%' || true)"
 
+    if [ "$(fw_backend)" = "iptables" ]; then
+        for _fam in $(ipt_families); do
+            if [ "$_fam" = 4 ]; then _dns="$dns4"; else _dns="$dns6"; fi
+            for _d in $_dns; do
+                echo "-A VPN_DNS -d $_d -p udp --dport 53 -j ACCEPT"
+                echo "-A VPN_DNS -d $_d -p tcp --dport 53 -j ACCEPT"
+            done | ipt_refill "$_fam" VPN_DNS
+        done
+        log "[$SCRIPT_NAME] Bootstrap DNS resolvers allowed:$(printf ' %s' $dns4 $dns6)"
+        return 0
+    fi
+
     dns4_literal="$(printf '%s\n' "$dns4" | nft_set_literal || true)"
     dns6_literal="$(printf '%s\n' "$dns6" | nft_set_literal || true)"
 
@@ -236,6 +453,19 @@ EOF
 # Atomic swap of the endpoint pinholes; each argument is a space-separated
 # list of ip@port tokens (v4 first, then v6)
 cmd_set_endpoints() {
+    if [ "$(fw_backend)" = "iptables" ]; then
+        for _fam in $(ipt_families); do
+            if [ "$_fam" = 4 ]; then _eps="${1:-}"; else _eps="${2:-}"; fi
+            for _e in $_eps; do
+                echo "-A VPN_EP -d ${_e%@*} -p tcp --dport ${_e##*@} -j ACCEPT"
+                # DTLS shares the pinhole; only the UDP rule is conditional
+                [ "$dtls" = "off" ] || echo "-A VPN_EP -d ${_e%@*} -p udp --dport ${_e##*@} -j ACCEPT"
+            done | ipt_refill "$_fam" VPN_EP
+        done
+        log "[$SCRIPT_NAME] Endpoint pinholes set: ${1:-none} ${2:-}"
+        return 0
+    fi
+
     v4_literal="$(printf '%s\n' ${1:-} | sed '/^$/d; s/@/ . /' | nft_set_literal || true)"
     v6_literal="$(printf '%s\n' ${2:-} | sed '/^$/d; s/@/ . /' | nft_set_literal || true)"
 
@@ -250,6 +480,14 @@ EOF
 
 # After connect DNS flows through the tunnel; close the eth0 bootstrap hole
 cmd_post_connect() {
+    if [ "$(fw_backend)" = "iptables" ]; then
+        for _fam in $(ipt_families); do
+            : | ipt_refill "$_fam" VPN_DNS
+        done
+        log "[$SCRIPT_NAME] Bootstrap DNS hole closed; DNS restricted to the tunnel"
+        return 0
+    fi
+
     nft -f - <<EOF
 flush set inet vpn bootstrap_dns4
 flush set inet vpn bootstrap_dns6
