@@ -43,7 +43,7 @@ A package with the same version on every architecture has one plain pin. When Al
     nftables="$(case "$(apk --print-arch)" in riscv64) echo 1.1.6-r1 ;; *) echo 1.1.7-r1 ;; esac)" \
 ```
 
-The line goes back to a plain pin on the first run after the architectures agree again. Such a line can appear for an architecture that is not published; the published images are the same with or without it.
+The line goes back to a plain pin on the first run after the architectures agree again. Such a line can also appear for an architecture that is not published (Alpine has more than the image does); the published images are the same with or without it.
 
 To run it by hand (it needs `curl`, `tar` and `awk`):
 
@@ -78,7 +78,7 @@ The openconnect version is pinned via the `OPENCONNECT_VERSION` ARG and bumped b
 | `maintenance-cleanup` | schedule | Prune stale GHCR/Docker Hub tags |
 | `wiki-publish` | tag push / manual | Syncs the repository's `wiki/` folder to the GitHub wiki |
 
-Platform matrix for releases: `linux/386, linux/amd64, linux/arm/v6, linux/arm/v7, linux/arm64`. `linux/riscv64` (published up to 9.21-4) was dropped: Alpine builds its riscv64 packages and the official `alpine` Docker image on slower hardware, so they land hours to days after the other architectures and repeatedly blocked the multi-arch build. The Dockerfile still supports it for local builds (`docker buildx build --platform linux/riscv64 .`).
+Platform matrix for releases: `linux/386, linux/amd64, linux/arm/v6, linux/arm/v7, linux/arm64, linux/riscv64`. `linux/riscv64` was not published for 9.21-5 and 9.21-6: Alpine builds its riscv64 packages and the official `alpine` Docker image on slower hardware, so they land hours to days after the other architectures, which blocked the multi-arch build. It is back since the update script pins packages per architecture and the Alpine bump waits until the new base image exists for every platform of the matrix.
 
 ## Image tags
 
