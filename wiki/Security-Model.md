@@ -60,13 +60,13 @@ Details that matter:
 
 ## The bootstrap DNS hole — lifecycle
 
-Before the first connect, the server hostname must be resolvable, so the resolvers currently in `/etc/resolv.conf` (Docker's, typically) are allowed on port 53 via the `@bootstrap_dns*` sets. The hole is:
+Before the first connect, the server hostname must be resolvable, so the resolvers currently in `/etc/resolv.conf` (Docker's, typically) are allowed on port 53 via the `@bootstrap_dns*` sets. On a user-defined Docker network that file names only Docker's built-in resolver (`127.0.0.11`), which forwards each question to its upstream resolvers from inside the container's network namespace; those upstream resolvers (Docker lists them in a comment of the same file) get the same hole. The hole is:
 
 1. **opened** at firewall install,
 2. **closed** on connect (sets flushed — DNS then flows through the tunnel),
 3. **reopened** only after a disconnect restores the original `resolv.conf`, so a reconnect can resolve again.
 
-At no point are arbitrary port-53 destinations allowed — only the specific resolver addresses.
+Arbitrary port-53 destinations are not allowed — only the specific resolver addresses — with one exception. Docker before version 25 does not say which upstream resolvers its built-in resolver forwards to, so on a user-defined network of such a host the addresses cannot be known. There, port 53 to any address on `eth0` is opened only while the container itself looks the server name up (about a second per connection attempt) and closed again before openconnect starts.
 
 ## DNS re-resolution and endpoint pinning
 

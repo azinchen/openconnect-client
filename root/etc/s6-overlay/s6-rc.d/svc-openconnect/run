@@ -64,6 +64,9 @@ if is_ipv4_literal "$host"; then
 elif is_ipv6_literal "$host"; then
     v6_ips="$host"
 else
+    # Docker's resolver on older Docker forwards to resolvers the firewall
+    # cannot know: DNS is open for this lookup only (see firewall dns-lookup)
+    /usr/local/bin/firewall dns-lookup open
     case "$connect_family" in
         ipv4) v4_ips="$(resolve A "$host")" ;;
         ipv6) v6_ips="$(resolve AAAA "$host")" ;;
@@ -74,6 +77,7 @@ else
             fi
             ;;
     esac
+    /usr/local/bin/firewall dns-lookup close
 fi
 
 if [ -z "$v4_ips" ] && [ -z "$v6_ips" ]; then
