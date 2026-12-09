@@ -55,6 +55,15 @@ ipt_works() {
 # Choose the backend (FIREWALL_BACKEND) and record it for every later call.
 # On the iptables backend also find out what the kernel can do for IPv6.
 detect_backend() {
+    # Neither backend can do anything without CAP_NET_ADMIN (bit 12 of the
+    # effective set); say so instead of blaming the host kernel
+    _caps="$(awk '/^CapEff:/ { print $2 }' /proc/self/status 2>/dev/null)"
+    if [ -n "$_caps" ] && [ $(( (0x$_caps >> 12) & 1 )) -eq 0 ]; then
+        log_error "[$SCRIPT_NAME] The container has no NET_ADMIN capability; the kill switch cannot be installed. Add to the service in your compose file:"
+        log_error "[$SCRIPT_NAME]     cap_add:"
+        log_error "[$SCRIPT_NAME]       - NET_ADMIN"
+        return 1
+    fi
     ipt_modules="ip_tables, iptable_filter, iptable_mangle, and iptable_nat for GATEWAY_MODE"
     case "$firewall_backend" in
         auto)

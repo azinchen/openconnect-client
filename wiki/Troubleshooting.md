@@ -13,6 +13,7 @@ The init oneshots fail fast on purpose:
 | `PASS_FILE/CERT_FILE/... is not readable` | Fix the mount path/permissions of `/openconnect-client` |
 | `GATEWAY_MODE=true needs net.ipv4.ip_forward=1 ...` | Add the printed `sysctls:` block — see [[Gateway Mode]] |
 | `IPV6_MODE=require but the runtime has no usable IPv6` | Add `net.ipv6.conf.all.disable_ipv6=0`, enable IPv6 on the Docker network, or relax to `auto` |
+| `The container has no NET_ADMIN capability` | The kill switch, the routes and the tunnel interface all need it. Add `cap_add: [NET_ADMIN]` to the service (or `--cap-add NET_ADMIN`) |
 | `No usable firewall: the host kernel has neither nftables nor iptables` | The image needs one of the two. A container cannot load kernel modules: on an old NAS or embedded host load `ip_tables`, `iptable_filter`, `iptable_mangle` (and `iptable_nat` for gateway mode) on the host, plus `ip6_tables` and `ip6table_filter` for IPv6 |
 | `FIREWALL_BACKEND=nft, but nftables does not work on this host` (or the same for `iptables`) | The forced backend is not available; unset `FIREWALL_BACKEND` to let the image choose |
 
