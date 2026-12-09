@@ -82,7 +82,7 @@ A container cannot load kernel modules. If the log says `No usable firewall`, lo
 
 ## The bootstrap DNS hole — lifecycle
 
-Before the first connect, the server hostname must be resolvable, so the resolvers currently in `/etc/resolv.conf` (Docker's, typically) are allowed on port 53 via the `@bootstrap_dns*` sets. The hole is:
+Before the first connect, the server hostname must be resolvable, so the resolvers currently in `/etc/resolv.conf` (Docker's, typically) are allowed on port 53 via the `@bootstrap_dns*` sets. On a user-defined Docker network that file names only Docker's built-in resolver (`127.0.0.11`), which forwards each question to its upstream resolvers from inside the container's network namespace; those upstream resolvers (Docker lists them in a comment of the same file) get the same hole. The hole is:
 
 1. **opened** at firewall install,
 2. **closed** on connect (sets flushed — DNS then flows through the tunnel),
