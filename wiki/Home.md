@@ -21,6 +21,7 @@
 - **Opt-in health check** — Docker `HEALTHCHECK` probes real egress through the tunnel ([Automatic Reconnection](Automatic-Reconnection#health-check))
 - **LAN access** — `NETWORK` / `NETWORK6` add return routes and firewall holes ([[Local Network Access]])
 - **TTL normalization** — `TTL_SET` hides the hops behind the container from traceroutes ([Gateway Mode](Gateway-Mode#ttl-normalization))
+- **NAS Ready** — Runs on Synology, QNAP and other NAS with old vendor kernels ([[NAS]])
 - **Network diagnostics** — dump addresses, routes and the nftables ruleset ([[Network Diagnostics]])
 - **Small multi-arch Alpine image** — 386, amd64, arm/v6, arm/v7, arm64, riscv64 ([[Building and CI]])
 
@@ -40,6 +41,7 @@
 | Intercept gateway-client DNS / run AdGuard | **[[Gateway DNS]]** |
 | Enable IPv6 end to end | **[[IPv6 Configuration]]** |
 | Reach published ports from your LAN | **[[Local Network Access]]** |
+| Run it on a Synology, QNAP or other NAS | **[[NAS]]** |
 | Understand the kill switch | **[[Security Model]]** |
 | Tune reconnects and the health check | **[[Automatic Reconnection]]** |
 | Use GlobalProtect / Pulse / Fortinet servers | **[[Protocols]]** |

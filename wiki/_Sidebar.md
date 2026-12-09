@@ -5,6 +5,7 @@
 **Setup**
 - [[Getting Started]]
 - [[Docker Compose Examples]]
+- [[NAS]]
 - [[Configuration Reference]]
 - [[Connection URL]]
 - [[Authentication]]
