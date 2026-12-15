@@ -22,7 +22,7 @@ RUN set -eux && \
         zlib-dev=1.4-r0 \
         linux-headers=7.2.1-r0 \
         pkgconf=3.0.11-r0 \
-        curl=8.23.0-r0 \
+        curl=8.24.0-r0 \
         && \
     curl -fsSL "https://www.infradead.org/openconnect/download/openconnect-${OPENCONNECT_VERSION}.tar.gz" -o /tmp/openconnect.tar.gz && \
     tar -C /tmp -xf /tmp/openconnect.tar.gz && \
@@ -151,7 +151,7 @@ RUN echo "**** install security fix packages ****" && \
         nftables=1.1.7-r1 \
         iptables=1.8.13-r0 \
         iptables-legacy=1.8.13-r0 \
-        curl=8.23.0-r0 \
+        curl=8.24.0-r0 \
         bind-tools=9.20.30-r1 \
         openssl=3.5.10-r0 \
         ca-certificates=20261020-r0 \
