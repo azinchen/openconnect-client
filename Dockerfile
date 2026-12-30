@@ -141,6 +141,11 @@ LABEL org.opencontainers.image.title="OpenConnect VPN Client Docker container" \
 # They share this step's layer, and the Alpine bump empties that section: a
 # new base image already contains the fixes. Keep the echo lines as they are.
 RUN echo "**** install security fix packages ****" && \
+    apk --no-cache --no-progress add \
+        busybox=1.38.0-r13 \
+        busybox-binsh=1.38.0-r13 \
+        ssl_client=1.38.0-r13 \
+        && \
     echo "**** install mandatory packages ****" && \
     apk --no-cache --no-progress add \
         gnutls=3.8.14-r0 \
